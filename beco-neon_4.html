@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Beco Neon</title>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;touch-action:none;user-select:none}
+body{background:#1d1630;color:#f3eefe;font:15px Rubik,system-ui,sans-serif;overflow:hidden}
+canvas{display:block;width:100vw;height:100dvh}
+button,input{font:600 15px Rubik,sans-serif;border:0;border-radius:8px;padding:10px 14px}
+button{background:#ff5fa2;color:#210b18;cursor:pointer}button:disabled{opacity:.35}
+input{background:#fff;color:#111;user-select:text;width:100%}
+h1{font:44px Bungee,Impact,sans-serif;color:#5ef2c2;text-shadow:4px 4px #ff5fa2}
+.box{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,94vw);max-height:90dvh;overflow:auto;touch-action:pan-y;background:#2d2450;border:3px solid #5ef2c2;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px;z-index:3}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.box,.box *{touch-action:pan-y}
+[hidden]{display:none!important}
+#hud{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top));background:#000a;padding:8px 12px;border-radius:10px;pointer-events:none;line-height:1.5;max-width:75vw}
+#log{position:fixed;right:8px;top:35%;text-align:right;pointer-events:none;text-shadow:1px 1px 2px #000;font-size:13px;max-width:60vw}
+.t{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));width:74px;height:74px;border-radius:50%;z-index:2}
+#tel{right:192px;background:#5ef2c2}#act{right:20px}#run{right:106px;background:#ffc857}
+#chat{position:fixed;right:8px;top:calc(8px + env(safe-area-inset-top));z-index:2;background:#5ef2c2}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud" hidden></div><div id="log"></div>
+<button id="chat" hidden>Falar</button>
+<button class="t" id="run" hidden>Correr</button><button class="t" id="tel" hidden>Celular</button><button class="t" id="act" hidden>Ação</button>
+<div class="box" id="menu">
+<h1>Beco Neon</h1>
+<p>Plante mercadoria misteriosa, turbine, venda e fuja da patrulha. Sobrevivam a dez capítulos, derrubem o Comissário e escolham o final.</p>
+<input id="nome" maxlength="12" placeholder="Seu apelido">
+<button id="host">Criar sala com amigos</button>
+<div class="row"><input id="cod" maxlength="4" placeholder="Código"><button id="join">Entrar</button></div>
+<button id="solo">Jogar sozinho</button>
+<button id="cont" hidden>Continuar jogo salvo (sozinho ou nova sala)</button>
+<p id="msg"></p>
+</div>
+<div class="box" id="shop" hidden></div>
+<div class="box" id="story" hidden></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const W=2560,H=1920,XS=[80,560,1040,1520,2000,2480],YS=[80,440,800,1120,1480,1840];
+const P=[{n:'Folha Neon',c:'#5ef2c2',cost:10,val:30,t:18,xp:0},{n:'Cogumelo Lunar',c:'#c28bff',cost:30,val:85,t:30,xp:20},{n:'Cristal-Flor',c:'#6ecbff',cost:80,val:220,t:45,xp:60},{n:'Orquídea Solar',c:'#ff9d3d',cost:150,val:420,t:60,xp:100}];
+const M=[{n:'puro',mul:1,cost:0},{n:'Turbo',mul:1.3,cost:8},{n:'Brilho',mul:1.6,cost:20},{n:'Arco-íris',mul:2,cost:50},{n:'Aurora',mul:2.6,cost:90}];
+const SAFE=[140,140,360,240],SHOP={x:800,y:200},MIX={x:420,y:330},COL=['#ff5fa2','#5ef2c2','#ffc857','#6ecbff','#c28bff','#ff8a5c','#b8f25e','#fff'];
+const PORT={x:2480,y:1840},HOME={x:230,y:340},PAPERS=[[2480,80],[80,1840],[1520,1840]];
+const EV=[{n:'Festa na cidade (vendas +50%)'},{n:'Blitz (patrulha enxerga mais)'},{n:'Temporal (patrulha enxerga menos, vasos regados)'}];
+const CAP=[
+['Primeiros trocados','Dona Cida: “O beco era meu, agora é de vocês. Plantem, colham e entreguem 15 itens.”','Itens vendidos',15,s=>s.xp,SHOP],
+['Nome na praça','“O bairro já comenta. Faturem $3.000 para a turma ser levada a sério.”','Faturamento',3000,s=>s.earned],
+['Alquimista do beco','“Produto puro é coisa de amador. Vendam 30 itens turbinados na mesa de mistura.”','Vendas com efeito',30,s=>s.mixed,MIX],
+['Novos esconderijos','“Um beco só é pouco. Comprem o Porão, o Terraço e o Galpão no Mercadinho.”','Esconderijos',3,s=>s.own.filter(Boolean).length,SHOP],
+['Encomendas do Porto','“Um tal de Marujo paga bem por pedidos grandes. Entreguem 8 encomendas no Porto antes do prazo.”','Encomendas',8,s=>s.done,PORT],
+['A Mansão','“O Comissário Braga mandou me prender. Juntem $15.000 e comprem a Mansão no Mercadinho: vai ser nossa fortaleza.”','Mansão',1,s=>s.won,SHOP],
+['O grande carregamento','“Para derrubar o Braga, o Marujo quer 20 Cristais-Flor e 12 Orquídeas Solares no Porto.”','Carga entregue',32,s=>s.sh2+s.sh3,PORT],
+['O cerco','“Braga descobriu tudo! Segurem a patrulha na rua por 180 segundos. Escondidos o tempo não conta, e cada prisão tira 20.”','Segundos de cerco',180,s=>s.siege|0],
+['O dossiê','“Enquanto ele se distraía, achei três páginas do livro de propinas dele, espalhadas nos cantos da cidade. Peguem todas.”','Páginas',3,s=>[1,2,4].filter(b=>s.papers&b).length],
+['A escolha','“Está tudo com vocês. Voltem ao Esconderijo, junto à porta, e decidam o que fazer.”','Decisão',1,s=>s.end?1:0,HOME],
+['Depois do neon','“A história acabou, mas o beco continua aberto.”','Fim',1,s=>0]];
+const FIM={rei:['Vocês queimam a última página e ficam com as outras duas. Braga agora trabalha para vocês.','As luzes da cidade mudam de cor. Cada esquina paga pedágio à Mansão.','Meses depois, ninguém lembra o nome de Dona Cida. Só o de vocês.','Na varanda, o telefone toca: outra cidade quer conhecer o Beco Neon. O reinado começou, e coroa nenhuma é leve.'],
+livre:['Vocês entregam o dossiê à rádio do bairro. Às oito da noite, a cidade inteira ouve.','Braga sai algemado pela porta da frente da delegacia, e a patrulha baixa os olhos.','Os vasos viram um viveiro de flores de verdade. Dona Cida cuida do caixa.','Um ano depois, a Mansão é um centro cultural. Na fachada, em neon: “Aqui teve um beco, e gente que saiu dele”.']};
+const PL=[{n:'Porta',x:300,y:420,sx:1520,sy:420,mul:1},{n:'Praça',x:1040,y:440,sx:1040,sy:1120,mul:1.2},{n:'Beco',x:80,y:1120,sx:1040,sy:1120,mul:1.4},{n:'Estação',x:2000,y:800,sx:2480,sy:800,mul:1.6},{n:'Marina',x:560,y:1840,sx:1520,sy:1840,mul:1.8}],NOMES=['Bia','Téo','Juca','Lia','Nando','Rita','Caio','Duda'];
+const HIDE=[{n:'Porão',b:6,cost:500,spd:1,q:3,d:'colhe 3 por vaso'},{n:'Galpão',b:9,cost:1500,spd:1.4,q:2,d:'cresce 40% mais rápido'},{n:'Terraço',b:4,cost:3500,spd:1.4,q:3,d:'rápido e colhe 3'}];
+const own=i=>HIDE.some((h,j)=>h.b===i&&S.own[j]),within=(p,b)=>p.x>b[0]&&p.x<b[0]+b[2]&&p.y>b[1]&&p.y<b[1]+b[3];
+const usable=i=>i<12?i<S.pots:!!S.own[(i-12)/8|0];
+const B=[[620,140,360,40],[1100,140,360,240],[140,500,170,240],[340,500,160,240],[620,500,360,240],[1100,500,360,240],[140,860,360,200],[620,860,160,200],[820,860,160,200],[1100,860,360,200]];
+[[140,360],[620,360],[1100,360],[1580,360],[2100,320]].forEach(([x,w],c)=>[[140,240],[500,240],[860,200],[1180,240],[1540,240]].forEach(([y,h],l)=>{if(c>2||l>2)B.push([x,y,w,h])}));
+let S,me=null,peer,conns=[],host=false,hostConn,keys={},joy=null,runBtn=false,view={},started=false;
+const rnd=n=>Math.random()*n|0,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const inSafe=p=>within(p,SAFE)||HIDE.some((h,j)=>S.own[j]&&within(p,B[h.b]));
+const solid=(x,y)=>x<20||y<20||x>W-20||y>H-20||B.some((b,i)=>!own(i)&&x>b[0]-12&&x<b[0]+b[2]+12&&y>b[1]-12&&y<b[1]+b[3]+12);
+function move(e,dx,dy){if(!solid(e.x+dx,e.y))e.x+=dx;if(!solid(e.x,e.y+dy))e.y+=dy}
+const night=()=>(S.time%180)>110;
+
+/* ---------- mundo (só o anfitrião simula) ---------- */
+function walker(o){const i=rnd(XS.length),j=rnd(YS.length);return Object.assign({x:XS[i],y:YS[j],i,j,ti:i,tj:j},o)}
+function wander(e,sp,dt){const tx=XS[e.ti],ty=YS[e.tj],d=Math.hypot(tx-e.x,ty-e.y);
+ if(d<4){e.i=e.ti;e.j=e.tj;const o=[[1,0],[-1,0],[0,1],[0,-1]].map(a=>[e.i+a[0],e.j+a[1]]).filter(a=>a[0]>=0&&a[0]<XS.length&&a[1]>=0&&a[1]<YS.length);[e.ti,e.tj]=o[rnd(o.length)]}
+ else{const s=Math.min(d,sp*dt);e.x+=(tx-e.x)/d*s;e.y+=(ty-e.y)/d*s}}
+function newWorld(save){
+ S={money:60,xp:0,time:0,pots:4,speed:0,bag:0,auto:0,won:0,ch:0,earned:0,mixed:0,done:0,sh2:0,sh3:0,siege:0,papers:0,end:'',order:null,oc:20,ev:-1,ec:70,...save,players:{},
+ npcs:[...Array(24)].map(()=>walker({want:0,fav:rnd(5),cd:0})),cops:[...Array(5)].map(()=>walker({tg:null,lost:0}))};
+ Object.assign(S,{msgs:[],ag:[],mid:1,mt:2});S.cops.forEach(c=>{c.i=c.ti=3;c.j=c.tj=1+rnd(3);c.x=XS[3];c.y=YS[c.j]});
+ if(save&&!save.own&&S.ch>=3)S.ch++;
+ S.own=(save&&save.own)||[0,0,0];
+ S.plot=[...Array(36)].map(()=>({k:-1,g:0,w:0}))}
+const rank=()=>P.filter(p=>S.xp>=p.xp).length-1;
+const potPos=i=>{if(i<12)return{x:170+(i%6)*46,y:170+(i/6|0)*55};const h=(i-12)/8|0,j=(i-12)%8,b=B[HIDE[h].b];return{x:b[0]+45+(j%4)*80,y:b[1]+60+(j/4|0)*80}};
+function addPlayer(id,name){S.players[id]={x:300+rnd(60),y:300,name:String(name||'Jogador').slice(0,12),c:COL[Object.keys(S.players).length%8],inv:{},seed:{},heat:0,st:100,dx:0,dy:0,run:false,sales:0,gain:0,busts:0,say:'',sayT:0}}
+const count=p=>Object.values(p.inv).reduce((a,b)=>a+b,0),cap=()=>8+S.bag*6;
+function note(t,to){const m={t:'log',m:t};for(const c of conns)if(c.open&&(!to||c.peer===to))c.send(m);if(!to||to===me)log(t)}
+function command(id,c){const p=S.players[id];if(!p||!c)return;
+ if(c.t==='in'){const x=+c.x||0,y=+c.y||0,l=Math.max(1,Math.hypot(x,y));p.dx=x/l;p.dy=y/l;p.run=!!c.r}
+ if(c.t==='say'){p.say=String(c.m).slice(0,40);p.sayT=4;note(p.name+': '+p.say)}
+ if(c.t==='act')action(id,p);
+ if(c.t==='buy'){const k=c.k|0;
+  if(c.w==='ag'){const i=S.msgs.findIndex(m=>m.id===k),d=[15,40,90][c.d|0]||15;
+   if(i>=0&&PL[c.x]&&S.ag.length<3){const m=S.msgs.splice(i,1)[0];S.ag.push({...m,place:c.x|0,left:d,dur:d,wait:45});note(`${p.name} agendou ${m.n}: ${PL[c.x].n} em ${d}s`)}}
+  if(c.w==='no')S.msgs=S.msgs.filter(m=>m.id!==k);
+  if(c.w==='end'&&S.ch===9&&!S.end&&dist(p,HOME)<80){S.end=k===1?'rei':'livre';note(p.name+' decidiu o destino do beco.')}
+  if(c.w==='seed'&&dist(p,SHOP)<80&&P[k]&&rank()>=k&&S.money>=P[k].cost){S.money-=P[k].cost;p.seed[k]=(p.seed[k]||0)+1}
+  if(c.w==='up'&&dist(p,SHOP)<80){const u=ups()[k];if(u&&!u.max&&S.money>=u.cost){S.money-=u.cost;u.go();note(p.name+' comprou: '+u.n)}}
+  if(c.w==='mix'&&dist(p,MIX)<80&&M[k]&&k){const key=(c.x|0)+':0';
+   if(p.inv[key]>0&&S.money>=M[k].cost){S.money-=M[k].cost;p.inv[key]--;const nk=key[0]+':'+k;p.inv[nk]=(p.inv[nk]||0)+1}}}}
+function ups(){return[
+ ...HIDE.map((h,j)=>({n:`Esconderijo ${h.n}: 8 vasos, ${h.d}`,cost:h.cost,max:S.own[j],go:()=>S.own[j]=1})),
+ {n:`Mais 2 vasos (${S.pots}/12)`,cost:S.pots*30,max:S.pots>=12,go:()=>S.pots+=2},
+ {n:`Tênis veloz (${S.speed}/3)`,cost:150*(S.speed+1),max:S.speed>=3,go:()=>S.speed++},
+ {n:`Mochila grande (${S.bag}/3)`,cost:120*(S.bag+1),max:S.bag>=3,go:()=>S.bag++},
+ {n:'Ajudante que rega sozinho',cost:600,max:S.auto,go:()=>S.auto=1},
+ {n:'Mansão (vitória!)',cost:15000,max:S.won,go:()=>{S.won=1;note('🏆 A equipe comprou a Mansão. Vocês venceram!')}}]}
+function action(id,p){
+ for(let i=0;i<36;i++){if(!usable(i))continue;const o=S.plot[i];if(dist(p,potPos(i))>30)continue;
+  if(o.k<0){const k=[3,2,1,0].find(k=>p.seed[k]>0);if(k===undefined)return note('Sem sementes. Compre no Mercadinho.',id);p.seed[k]--;S.plot[i]={k,g:0,w:0}}
+  else if(o.g>=1){const q=i<12?2:HIDE[(i-12)/8|0].q;if(count(p)+q>cap())return note('Mochila cheia.',id);p.inv[o.k+':0']=(p.inv[o.k+':0']||0)+q;o.k=-1}
+  else o.w=12;return}
+ if(dist(p,PORT)<60)return deliver(id,p);
+ const g=S.ag.find(g=>g.left<=0&&dist(p,PL[g.place])<60);if(!g)return note('Ninguém esperando aqui. Agende pelo Celular.',id);
+ const keys=Object.keys(p.inv).filter(q=>p.inv[q]&&+q[0]===g.k).sort((a,b)=>(+b[2]===g.fav)-(+a[2]===g.fav)||M[b[2]].mul-M[a[2]].mul);
+ if(!keys.length)return note(`${g.n} quer ${P[g.k].n}.`,id);
+ let v=0,n=0;for(const key of keys)while(p.inv[key]&&g.q){const e=+key[2];p.inv[key]--;g.q--;n++;if(e)S.mixed++;
+  v+=Math.round(P[g.k].val*M[e].mul*PL[g.place].mul*(night()?1.3:1)*(e===g.fav?1.25:1)*(S.ev===0?1.5:1))}
+ S.money+=v;S.earned+=v;S.xp+=n;p.sales+=n;p.gain+=v;note(`${p.name} entregou ${n} a ${g.n} por $${v}`);
+ if(!g.q)S.ag.splice(S.ag.indexOf(g),1);
+ for(const c of S.cops)if(dist(c,p)<190&&!inSafe(p)){c.tg=id;note('Flagrante! Corra para um esconderijo!',id)}}
+function phone(dt){
+ if((S.mt-=dt)<0&&S.msgs.length<4){S.mt=7;S.msgs.push({id:S.mid++,n:NOMES[rnd(8)],k:rnd(rank()+1),q:1+rnd(3),fav:1+rnd(4),t:80})}
+ S.msgs=S.msgs.filter(m=>(m.t-=dt)>0);
+ S.ag=S.ag.filter(g=>{if(g.left>0){if((g.left-=dt)<=0)note(`${g.n} chegou: ${PL[g.place].n}`);return true}
+  if((g.wait-=dt)>0)return true;note(g.n+' cansou de esperar e foi embora.')})}
+function deliver(id,p){
+ if(S.ch===6){let q=0;for(const key in p.inv){const k=+key[0];if(k<2)continue;const f='sh'+k,n=Math.min(p.inv[key],(k===2?20:12)-S[f]);S[f]+=n;p.inv[key]-=n;q+=n}
+  if(q)return note(`${p.name} entregou ${q} no carregamento (Cristal ${S.sh2}/20, Orquídea ${S.sh3}/12)`)}
+ const o=S.order;if(!o)return note('Marujo não tem pedido agora.',id);
+ const key=o.k+':'+o.m,n=Math.min(o.q,p.inv[key]||0);if(!n)return note(`Marujo quer ${P[o.k].n} ${M[o.m].n}.`,id);
+ p.inv[key]-=n;o.q-=n;p.sales+=n;
+ if(!o.q){S.money+=o.pay;S.earned+=o.pay;p.gain+=o.pay;S.done++;S.order=null;S.oc=25;note('Encomenda entregue: +$'+o.pay)}}
+function story(dt){
+ if(S.ch>=4&&S.ch<10){if(S.order){if((S.order.t-=dt)<0){S.order=null;S.oc=15;note('A encomenda venceu.')}}
+  else if((S.oc-=dt)<0){const k=rnd(rank()+1),m=rnd(3),q=2+rnd(3);S.order={k,m,q,t:150,pay:Math.round(P[k].val*M[m].mul*q*1.6)};note('Novo pedido no Porto!')}}
+ if((S.ec-=dt)<0){if(S.ev<0){S.ev=rnd(3);S.ec=35;note(EV[S.ev].n)}else{S.ev=-1;S.ec=80}}
+ if(S.ch===7&&Object.values(S.players).some(p=>!inSafe(p)))S.siege+=dt;
+ if(S.ch===8)PAPERS.forEach((a,i)=>{if(!(S.papers&1<<i)&&Object.values(S.players).some(p=>dist(p,{x:a[0],y:a[1]})<45)){S.papers|=1<<i;note('Página do dossiê encontrada!')}});
+ const c=CAP[S.ch];if(S.ch<10&&c[4](S)>=c[3]){S.ch++;S.money+=S.ch*40;note(`Capítulo concluído! Bônus de $${S.ch*40}`)}
+ const want=S.ch===7?9:5;while(S.cops.length<want)S.cops.push(walker({tg:null,lost:0}));S.cops.length=want}
+function step(dt){S.time+=dt;story(dt);phone(dt);
+ for(const id in S.players){const p=S.players[id],r=p.run&&p.st>1&&(p.dx||p.dy);p.st=Math.max(0,Math.min(100,p.st+(r?-30:18)*dt));
+  const sp=(175+S.speed*22)*(r?1.6:1)*dt;move(p,p.dx*sp,p.dy*sp);p.sayT-=dt;
+  if(inSafe(p)||!count(p))p.heat=Math.max(0,p.heat-30*dt)}
+ for(let i=0;i<36;i++){const o=S.plot[i];if(o.k<0)continue;if(S.auto||S.ev===2)o.w=2;o.g=Math.min(1,o.g+dt*(i<12?1:HIDE[(i-12)/8|0].spd)/P[o.k].t*(o.w>0?1:.3));o.w-=dt}
+ S.npcs.forEach(n=>wander(n,55,dt));
+ for(const c of S.cops){let p=S.players[c.tg];
+  if(!p){c.tg=null;wander(c,night()?95:70,dt);
+   for(const id in S.players){const q=S.players[id],d=dist(c,q);if(d<sight()&&!inSafe(q)&&(count(q)||S.ch===7)&&see(c,q)){q.heat+=(q.run?70:35)*dt;if(q.heat>=100){c.tg=id;note('A patrulha te viu!',id)}}}
+  }else{const d=dist(c,p)||1;c.lost=d>300||!see(c,p)?c.lost+dt:0;
+   move(c,(p.x-c.x)/d*165*dt,(p.y-c.y)/d*165*dt);
+   if(inSafe(p)||c.lost>3){note('Você despistou a patrulha.',c.tg);c.tg=null;p.heat=0;snap(c)}
+   else if(d<24){const f=Math.min(S.money,50+Math.round(S.money*.15));S.money-=f;p.inv={};p.heat=0;p.busts++;if(S.ch===7)S.siege=Math.max(0,S.siege-20);p.x=300;p.y=330;c.tg=null;snap(c);note(`🚨 ${p.name} foi pego: perdeu a mochila e $${f}`)}}}
+ if(S.money<10&&!Object.values(S.players).some(p=>count(p)||Object.values(p.seed).some(v=>v))&&S.plot.every(o=>o.k<0)){S.money=30;note('Um primo emprestou dinheiro para recomeçar.')}}
+const sight=()=>(night()?190:150)+(S.ev===1?60:S.ev===2?-50:0);
+function see(a,b){for(let t=.1;t<1;t+=.1){const x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;if(B.some(r=>x>r[0]&&x<r[0]+r[2]&&y>r[1]&&y<r[1]+r[3]))return false}return true}
+function snap(c){let best=9e9;XS.forEach((x,i)=>YS.forEach((y,j)=>{const d=Math.hypot(c.x-x,c.y-y);if(d<best&&see(c,{x,y})){best=d;c.i=c.ti=i;c.j=c.tj=j}}))}
+
+/* ---------- rede ---------- */
+const myName=()=>$('nome').value.trim()||'Jogador';
+const msg=t=>$('msg').textContent=t;
+function send(c){if(host)command(me,c);else if(hostConn&&hostConn.open)hostConn.send(c)}
+function startHost(save,online){
+ if(started)return;
+ if(online&&!window.Peer)return msg('Sem acesso ao servidor de salas. Confira a internet.');
+ host=true;me='host';newWorld(save);addPlayer(me,myName());
+ if(!online)return begin('');
+ const code=Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[rnd(31)]).join('');
+ msg('Criando sala…');peer=new Peer('beconeon-'+code);
+ peer.on('open',()=>begin(code));
+ peer.on('error',e=>{if(!started){msg('Não deu para criar a sala ('+e.type+'). Tente de novo.');peer.destroy()}});
+ peer.on('connection',c=>{conns.push(c);
+  c.on('data',d=>{if(!d)return;if(d.t==='hi'){if(Object.keys(S.players).length>=8)return c.close();addPlayer(c.peer,d.name);note(S.players[c.peer].name+' entrou')}else command(c.peer,d)});
+  c.on('close',()=>{const p=S.players[c.peer];if(p)note(p.name+' saiu');delete S.players[c.peer];conns=conns.filter(x=>x!==c)})})}
+function join(){const code=$('cod').value.trim().toUpperCase();
+ if(started||code.length!==4)return msg('Digite o código de 4 letras.');
+ if(!window.Peer)return msg('Sem acesso ao servidor de salas. Confira a internet.');
+ msg('Conectando…');peer?.destroy();peer=new Peer();
+ peer.on('error',e=>msg(e.type==='peer-unavailable'?'Sala não encontrada. Confira o código.':'Falha de conexão: '+e.type));
+ peer.on('open',id=>{me=id;hostConn=peer.connect('beconeon-'+code,{reliable:true});
+  hostConn.on('open',()=>hostConn.send({t:'hi',name:myName()}));
+  hostConn.on('data',d=>{if(d.t==='log')return log(d.m);S=d.s;if(S.players[me]&&!started)begin(code)});
+  hostConn.on('close',()=>{alert('O anfitrião saiu da sala.');location.reload()})})}
+function begin(code){started=true;view.code=code;$('menu').hidden=true;['hud','act','run','chat','tel'].forEach(i=>$(i).hidden=false);
+ if(code)log('Sala '+code+': passe o código aos amigos');
+ log('Vá ao Mercadinho comprar sementes');
+ if(host){let last=performance.now(),acc=0;
+  setInterval(()=>{const now=performance.now(),dt=Math.min(1,(now-last)/1000);last=now;
+   for(let r=dt;r>0;r-=.05)step(Math.min(.05,r));
+   acc+=dt;if(acc>.07){acc=0;for(const c of conns)if(c.open&&S.players[c.peer])c.send({t:'s',s:S})}},33);
+  setInterval(()=>{try{const{players,npcs,cops,plot,time,order,ev,msgs,ag,mid,mt,...keep}=S;localStorage.setItem('beco',JSON.stringify(keep))}catch{}},5000)}}
+
+/* ---------- controles e interface ---------- */
+function log(t){const d=document.createElement('div');d.textContent=t;$('log').append(d);while($('log').children.length>6)$('log').firstChild.remove();setTimeout(()=>d.remove(),7000)}
+let panel='',last='',when=0,sel=0;
+function act(){const p=S.players[me];if(!p)return;
+ if(panel){panel='';return}
+ if(dist(p,SHOP)<80)panel='shop';else if(dist(p,MIX)<80)panel='mix';else if(S.ch===9&&dist(p,HOME)<80)panel='fim';else send({t:'act'})}
+function drawPanel(){const el=$('shop');el.hidden=!panel;if(!panel){last='';return}
+ const p=S.players[me],btn=(w,k,t,x)=>`<button data-w="${w}" data-k="${k}" data-x="${x||0}">${t}</button>`,b=(w,k,label,cost,off)=>`<div class="row"><span>${label}</span><button data-w="${w}" data-k="${k}" ${off||S.money<cost?'disabled':''}>${off||'$'+cost}</button></div>`;
+ let h=`<div class="row"><b>${panel==='shop'?'Mercadinho':'Mesa de mistura'} · $${S.money}</b><button data-w="x">Fechar</button></div>`;
+ if(panel==='shop')h+=P.map((s,k)=>b('seed',k,`Semente de ${s.n} (você tem ${p.seed[k]||0})`,s.cost,rank()<k&&s.xp+' vendas')).join('')+'<b>Melhorias da equipe</b>'+ups().map((u,k)=>b('up',k,u.n,u.cost,u.max&&'ok')).join('');
+ else if(panel==='tel')h=`<div class="row"><b>Celular</b>${btn('x',0,'Fechar')}</div><div class="row"><span>Marcar para</span>${btn('when',0,'daqui a '+[15,40,90][when]+'s')}</div>`+(S.ag.length>=3?'<p>Agenda cheia (3 encontros).</p>':'')+(S.msgs.map(m=>`<p><b>${m.n}</b>: quero ${m.q}× ${P[m.k].n}. Amo ${M[m.fav].n}.</p><div class="row">${PL.map((l,i)=>btn('ag',m.id,l.n+' '+l.mul+'x',i)).join('')}${btn('no',m.id,'✕')}</div>`).join('')||'<p>Sem mensagens por enquanto.</p>');
+ else if(panel==='fim')h=`<b>O que fazer com o dossiê?</b><button data-w="end" data-k="1">Chantagear Braga e reinar</button><button data-w="end" data-k="2">Denunciar Braga e sair do jogo</button><button data-w="x">Pensar mais</button>`;
+ else{const have=P.map((t,i)=>i).filter(i=>p.inv[i+':0']>0);if(!have.includes(sel))sel=have[0]??0;
+  h+=have.length?'<b>1. Escolha o produto</b>'+have.map(i=>`<div class="row"><span>${P[i].n} (${p.inv[i+':0']} puro)</span>${btn('sel',i,sel===i?'✔ Escolhido':'Escolher')}</div>`).join('')+`<b>2. Escolha o efeito para 1 ${P[sel].n}</b>`+M.slice(1).map((m,i)=>`<div class="row"><span>${m.n} (vale ${m.mul}x)</span><button data-w="mix" data-k="${i+1}" data-x="${sel}" ${S.money<m.cost?'disabled':''}>$${m.cost}</button></div>`).join(''):'<p>Você não tem produto puro. Colha nos vasos primeiro.</p>'}
+ if(h!==last){el.innerHTML=h;last=h}
+ if(panel!=='tel'&&dist(p,panel==='shop'?SHOP:panel==='mix'?MIX:HOME)>90||panel==='fim'&&S.end)panel=''}
+function modal(title,body,btn,next){$('story').innerHTML=`<b>${title}</b><p>${body}</p><button>${btn}</button>`;$('story').hidden=false;$('story').querySelector('button').onclick=()=>{$('story').hidden=true;next&&next()}}
+function epilogue(i){const t=FIM[S.end];if(i<t.length)return modal(`Epílogo ${i+1} de ${t.length+1}`,t[i],'Continuar',()=>epilogue(i+1));
+ const l=Object.values(S.players),top=f=>[...l].sort((a,b)=>b[f]-a[f])[0];
+ const esc=x=>x.replace(/[<>&]/g,'');
+ modal('A turma do Beco Neon',l.map(p=>`${esc(p.name)}: ${p.sales} itens, $${p.gain}, ${p.busts} prisões`).join('<br>')+`<br><br>Lenda das vendas: ${esc(top('sales').name)}<br>Cliente fiel da delegacia: ${esc(top('busts').name)}<br>Total da equipe: $${S.earned}`,'Voltar ao beco')}
+function chapters(){if(view.end!==S.end&&S.end){view.end=S.end;view.ch=S.ch;return epilogue(0)}
+ view.end=S.end;if(view.ch!==S.ch&&$('story').hidden){view.ch=S.ch;modal(`Capítulo ${S.ch+1}: ${CAP[S.ch][0]}`,CAP[S.ch][1],'Vamos')}}
+$('shop').onclick=e=>{const t=e.target.closest('button');if(!t||t.disabled)return;if(t.dataset.w==='x')panel='';else if(t.dataset.w==='sel'){sel=+t.dataset.k;drawPanel()}else if(t.dataset.w==='when')when=(when+1)%3;else send({t:'buy',w:t.dataset.w,k:+t.dataset.k,x:+t.dataset.x,d:when})};
+$('host').onclick=()=>startHost(null,true);$('solo').onclick=()=>startHost(null,false);$('join').onclick=join;
+try{const s=JSON.parse(localStorage.getItem('beco'));if(s){$('cont').hidden=false;$('cont').onclick=()=>startHost(s,confirm('Abrir sala para amigos? (Cancelar = sozinho)'))}}catch{}
+$('act').onpointerdown=act;
+const openTel=()=>{panel=panel==='tel'?'':'tel';drawPanel()};$('tel').onclick=openTel;
+$('run').onpointerdown=()=>runBtn=true;$('run').onpointerup=$('run').onpointercancel=$('run').onpointerleave=()=>runBtn=false;
+$('chat').onclick=()=>{const m=prompt('Mensagem:');if(m)send({t:'say',m})};
+addEventListener('keydown',e=>{if(!started||e.repeat)return;keys[e.code]=1;if(e.code==='KeyE'||e.code==='Space'){e.preventDefault();act()}if(e.code==='KeyF')openTel();if(e.code==='Enter'){$('chat').click();keys={}}});
+addEventListener('keyup',e=>keys[e.code]=0);addEventListener('blur',()=>{keys={};joy=null});
+cv.onpointerdown=e=>joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};
+addEventListener('pointermove',e=>{if(joy&&e.pointerId===joy.id){joy.dx=(e.clientX-joy.x)/40;joy.dy=(e.clientY-joy.y)/40}});
+const end=e=>{if(joy&&e.pointerId===joy.id)joy=null};addEventListener('pointerup',end);addEventListener('pointercancel',end);
+setInterval(()=>{if(!started)return;const k=c=>keys[c]?1:0;
+ let x=k('KeyD')+k('ArrowRight')-k('KeyA')-k('ArrowLeft'),y=k('KeyS')+k('ArrowDown')-k('KeyW')-k('ArrowUp');
+ if(joy){x=joy.dx;y=joy.dy}send({t:'in',x,y,r:runBtn||!!(keys.ShiftLeft||keys.ShiftRight)});drawPanel();if(S.players[me])chapters()},60);
+
+/* ---------- desenho ---------- */
+const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+const text=(t,x,y,c='#fff',s=13)=>{g.fillStyle=c;g.font=`600 ${s}px Rubik,sans-serif`;g.textAlign='center';g.fillText(t,x,y)};
+const disc=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+function person(e,key,body,label){const v=view[key]||(view[key]={x:e.x,y:e.y});v.x+=(e.x-v.x)*.35;v.y+=(e.y-v.y)*.35;
+ disc(v.x,v.y+9,11,'#0006');disc(v.x,v.y,12,body);disc(v.x,v.y-9,8,'#f1c7a0');if(label)text(label,v.x,v.y-23);return v}
+function draw(){requestAnimationFrame(draw);if(!started||!S.players[me])return;
+ const d=devicePixelRatio||1,w=innerWidth,h=innerHeight,p=S.players[me],z=Math.min(1.2,Math.max(.75,Math.min(w,h)/520));
+ if(cv.width!==(w*d|0)||cv.height!==(h*d|0)){cv.width=w*d;cv.height=h*d}
+ const m=view[me]||p,cx=Math.max(0,Math.min(W-w/z,m.x-w/z/2)),cy=Math.max(0,Math.min(H-h/z,m.y-h/z/2));
+ g.setTransform(1,0,0,1,0,0);rect(0,0,cv.width,cv.height,'#1d1630');g.setTransform(d*z,0,0,d*z,-cx*d*z,-cy*d*z);
+ rect(0,0,W,H,'#3b3360');g.setLineDash([16,18]);g.strokeStyle='#ffc85766';g.lineWidth=3;
+ XS.forEach(x=>{g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke()});YS.forEach(y=>{g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke()});g.setLineDash([]);
+ rect(...SAFE,'#245449');text('Esconderijo (área segura)',320,158,'#5ef2c2',15);
+ B.forEach((b,i)=>{rect(b[0],b[1]+8,b[2],b[3],'#140f24');rect(b[0],b[1],b[2],b[3]-6,['#594a8c','#7a4675','#41618a'][i%3]);
+  for(let x=b[0]+18;x<b[0]+b[2]-20;x+=40)for(let y=b[1]+18;y<b[1]+b[3]-30;y+=42)rect(x,y,16,20,night()&&(x+y)%3?'#ffd97a':'#1d163088')});
+ text('Mercadinho',800,166,'#ffc857',18);disc(SHOP.x,SHOP.y,26,'#ffc857');text('$',SHOP.x,SHOP.y+7,'#321',22);
+ rect(MIX.x-24,MIX.y-16,48,32,'#c28bff');text('Mistura',MIX.x,MIX.y+32);
+ HIDE.forEach((h,j)=>{const b=B[h.b];if(S.own[j]){rect(...b,'#245449');text(h.n+' (área segura)',b[0]+b[2]/2,b[1]+18,'#5ef2c2',14)}else text('À venda: '+h.n+' $'+h.cost,b[0]+b[2]/2,b[1]+b[3]/2,'#ffc857',14)});
+ for(let i=0;i<36;i++){if(!usable(i))continue;const o=S.plot[i],q=potPos(i);rect(q.x-13,q.y,26,18,o.w>0?'#7c4a34':'#b9694a');
+  if(o.k>=0){disc(q.x,q.y-4,4+o.g*11,P[o.k].c);if(o.g>=1)text('pronto',q.x,q.y+30,'#fff',11);else rect(q.x-13,q.y+21,26*o.g,4,'#fff')}}
+ disc(PORT.x,PORT.y,24,'#41a0c8');text('Porto',PORT.x,PORT.y+42,'#9be',16);
+ if(S.ch===8)PAPERS.forEach((a,i)=>{if(!(S.papers&1<<i)){rect(a[0]-8,a[1]-11,16,22,'#fff');text('Dossiê',a[0],a[1]+28)}});
+ S.npcs.forEach((n,i)=>{const v=person(n,'n'+i,'#8d86a8');});
+ PL.forEach(l=>text('⌖ '+l.n,l.x,l.y+30,'#ffc857'));
+ S.ag.forEach(a=>{const l=PL[a.place],f=Math.max(0,a.left/a.dur),v=person({x:l.x+(l.sx-l.x)*f,y:l.y+(l.sy-l.y)*f},'a'+a.id,'#ffc857',a.n);disc(v.x,v.y-38,8,P[a.k].c)});
+ S.cops.forEach((c,i)=>{const v=person(c,'c'+i,'#2f7bff','Patrulha');g.strokeStyle=c.tg?'#ff3b3b':'#6ab0ff55';g.lineWidth=2;g.beginPath();g.arc(v.x,v.y,c.tg?22:sight(),0,7);g.stroke()});
+ for(const id in S.players){const q=S.players[id],v=person(q,id,q.c,q.name);if(q.sayT>0)text(q.say,v.x,v.y-40,'#ffc857',14)}
+ let goal=CAP[S.ch][5];if(S.ch===8){const a=PAPERS.find((a,i)=>!(S.papers&1<<i));if(a)goal={x:a[0],y:a[1]}}
+ if(goal&&dist(m,goal)>110){const a=Math.atan2(goal.y-m.y,goal.x-m.x);text('➤',0,0,'#0000');g.save();g.translate(m.x+Math.cos(a)*55,m.y+Math.sin(a)*55);g.rotate(a);text('➤',0,7,'#ffc857',22);g.restore()}
+ g.setTransform(d,0,0,d,0,0);if(night())rect(0,0,w,h,'#05002844');
+ const k=Math.min(.07,w*.35/W),mx=8,my=h-H*k-8;rect(mx,my,W*k,H*k,'#000a');
+ const dot=(q,c,r=2.5)=>disc(mx+q.x*k,my+q.y*k,r,c);rect(mx+SAFE[0]*k,my+SAFE[1]*k,SAFE[2]*k,SAFE[3]*k,'#5ef2c2');HIDE.forEach((o,j)=>{const b=B[o.b];rect(mx+b[0]*k,my+b[1]*k,b[2]*k,b[3]*k,S.own[j]?'#5ef2c2':'#5ef2c244')});
+ dot(SHOP,'#ffc857',3);dot(MIX,'#c28bff');dot(PORT,'#41a0c8',3.5);S.cops.forEach(c=>dot(c,'#2f7bff'));S.ag.forEach(a=>dot(PL[a.place],'#fff'));if(goal)dot(goal,'#ffc857',4);for(const id in S.players)dot(S.players[id],S.players[id].c,3);
+ if(joy){disc(joy.x,joy.y,42,'#fff2');disc(joy.x+Math.max(-1,Math.min(1,joy.dx))*30,joy.y+Math.max(-1,Math.min(1,joy.dy))*30,18,'#fff8')}
+ const inv=Object.entries(p.inv).filter(a=>a[1]).map(([k,v])=>`${v}× ${P[k[0]].n} ${M[k[2]].n}`).join(', ');
+ const hud=`<b>$${S.money}</b> · ${night()?'🌙 Noite (+30%)':'☀️ Dia'} · vendas ${S.xp}${view.code?' · sala '+view.code:''}<br>Mochila ${count(p)}/${cap()}: ${inv||'vazia'}<br>Sementes: ${P.map((s,k)=>p.seed[k]||0).join(' / ')} · fôlego ${p.st|0}%${p.heat>0?` · <span style="color:#ff7676">suspeita ${Math.min(100,p.heat)|0}%</span>`:''}`;
+ const c=CAP[S.ch],o=S.order;
+ const extra=(S.ch<10?`<br><b style="color:#5ef2c2">${S.ch+1}. ${c[0]}</b> ${c[2]}: ${c[4](S)}/${c[3]}`:'')+(o?`<br>Porto: ${o.q}× ${P[o.k].n} ${M[o.m].n}, $${o.pay}, ${o.t|0}s`:'')+S.ag.map(a=>`<br>📅 ${a.n} (${PL[a.place].n}): ${a.q}× ${P[a.k].n}, ${a.left>0?'chega em '+(a.left|0):'espera '+(a.wait|0)}s`).join('')+(S.msgs.length?`<br>📱 ${S.msgs.length} mensagem(ns)`:'')+(S.ev>=0?`<br>${EV[S.ev].n}`:'');
+ if(view.h!==hud+extra)$('hud').innerHTML=view.h=hud+extra}
+draw();
+</script></body></html>
